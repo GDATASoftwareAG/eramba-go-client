@@ -3,7 +3,9 @@ package model
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"strconv"
 	"strings"
 )
 
@@ -151,6 +153,75 @@ func UnmarshalWithCustomFields[T any](data []byte, alias *T) (CustomFields, erro
 		return nil, err
 	}
 	return UnmarshalCustomFields(data)
+}
+
+// CustomFieldV2Prefix is the key prefix of custom fields in v2 APIs, followed by the custom field id.
+// Unlike v1 ({"custom_field_x": {"value": ..., "custom_field_id": ...}}) v2 uses plain values: {"CustomField_20": "TEST"}.
+const CustomFieldV2Prefix = "CustomField_"
+
+func CustomFieldV2Key(id int32) string {
+	return fmt.Sprintf("%s%d", CustomFieldV2Prefix, id)
+}
+
+// UnmarshalCustomFieldsV2 reads the v2 custom field format. null (unset) values are skipped.
+func UnmarshalCustomFieldsV2(data []byte) (CustomFields, error) {
+	customFields := CustomFields{}
+	raw := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return customFields, err
+	}
+	for key, rawValue := range raw {
+		idStr, found := strings.CutPrefix(key, CustomFieldV2Prefix)
+		if !found {
+			continue
+		}
+		id, err := strconv.ParseInt(idStr, 10, 32)
+		if err != nil {
+			return customFields, fmt.Errorf("invalid custom field key %q: %w", key, err)
+		}
+		var value any
+		if err := json.Unmarshal(rawValue, &value); err != nil {
+			return customFields, err
+		}
+		switch v := value.(type) {
+		case nil:
+			continue
+		case []any:
+			multiValue := make([]CustomField, 0, len(v))
+			for _, item := range v {
+				multiValue = append(multiValue, CustomField{Value: item})
+			}
+			customFields[key] = CustomField{CustomFieldId: int32(id), MultiValue: multiValue}
+		default:
+			customFields[key] = CustomField{CustomFieldId: int32(id), Value: v}
+		}
+	}
+	return customFields, nil
+}
+
+func UnmarshalWithCustomFieldsV2[T any](data []byte, alias *T) (CustomFields, error) {
+	if err := json.Unmarshal(data, alias); err != nil {
+		return nil, err
+	}
+	return UnmarshalCustomFieldsV2(data)
+}
+
+// MarshalWithCustomFieldsV2 writes custom fields as plain values. Fields without a value are not sent.
+func MarshalWithCustomFieldsV2[T any](p T, customFields CustomFields, skippedFields []string) ([]byte, error) {
+	values := make(map[string]any, len(customFields))
+	for key, field := range customFields {
+		switch {
+		case field.MultiValue != nil:
+			multiValue := make([]any, 0, len(field.MultiValue))
+			for _, item := range field.MultiValue {
+				multiValue = append(multiValue, item.Value)
+			}
+			values[key] = multiValue
+		case field.Value != nil:
+			values[key] = field.Value
+		}
+	}
+	return MarshalWithSpecialFields(p, CustomFields{}, values, skippedFields)
 }
 
 func MarshalWithSkippingFields[T any](

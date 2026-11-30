@@ -35,7 +35,9 @@ const securityIncidentResponse = `{
 	"created": "2026-01-15 10:00:00",
 	"edited": null,
 	"modified": "2026-01-16 10:00:00",
-	"custom_field_severity": {"value": "high", "custom_field_id": 5}
+	"CustomField_20": "high",
+	"CustomField_21": ["a", "b"],
+	"CustomField_22": null
 }`
 
 func userAndGroupNames(u model.UsersAndGroups) []string {
@@ -74,8 +76,22 @@ func Test_SecurityIncident_Unmarshal(t *testing.T) {
 		incident.StageInstances[0].Status != model.SecurityIncidentStageStatusCompleted {
 		t.Errorf("stage instances = %+v", incident.StageInstances)
 	}
-	if v, ok := incident.CustomFields.GetString("custom_field_severity"); !ok || v != "high" {
+}
+
+func Test_SecurityIncident_UnmarshalCustomFields(t *testing.T) {
+	incident := model.SecurityIncident{}
+	if err := json.Unmarshal([]byte(securityIncidentResponse), &incident); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if v, ok := incident.CustomFields.GetString(model.CustomFieldV2Key(20)); !ok || v != "high" {
 		t.Errorf("custom field = %v, %v", v, ok)
+	}
+	if v, ok := incident.CustomFields.GetStringSlices(model.CustomFieldV2Key(21)); !ok || !reflect.DeepEqual(v, []string{"a", "b"}) {
+		t.Errorf("multi value custom field = %v, %v", v, ok)
+	}
+	// unset custom fields are null and must not be kept
+	if _, ok := incident.CustomFields[model.CustomFieldV2Key(22)]; ok {
+		t.Error("null custom field must be skipped")
 	}
 }
 
@@ -108,7 +124,8 @@ func Test_SecurityIncident_Marshal(t *testing.T) {
 		"third_party_risks":           []any{},
 		"business_continuities":       []any{"12"},
 		"security_services":           []any{"15"},
-		"custom_field_severity":       map[string]any{"value": "high", "custom_field_id": float64(5)},
+		"CustomField_20":              "high",
+		"CustomField_21":              []any{"a", "b"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("marshal mismatch\n got: %v\nwant: %v", got, want)

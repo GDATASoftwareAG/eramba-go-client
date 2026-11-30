@@ -82,7 +82,7 @@ func (p *SecurityIncident) Link(base string) string {
 
 func (p *SecurityIncident) UnmarshalJSON(data []byte) error {
 	type Alias SecurityIncident // avoid recursion
-	customFields, err := UnmarshalWithCustomFields(data, (*Alias)(p))
+	customFields, err := UnmarshalWithCustomFieldsV2(data, (*Alias)(p))
 	if err != nil {
 		return err
 	}
@@ -92,7 +92,7 @@ func (p *SecurityIncident) UnmarshalJSON(data []byte) error {
 
 func (p *SecurityIncident) MarshalJSON() ([]byte, error) {
 	type Alias SecurityIncident
-	return MarshalWithSpecialFields(Alias(*p), p.CustomFields, map[string]any{}, SecurityIncidentSkippedFields)
+	return MarshalWithCustomFieldsV2(Alias(*p), p.CustomFields, SecurityIncidentSkippedFields)
 }
 
 type SecurityIncidentStage struct {
